@@ -1,0 +1,105 @@
+﻿@page "/employees"
+@using EmployeeTracker.Models
+@inject HttpClient Http
+
+<select @bind="SelectedStatus">
+    <option value="">All</option>
+    <option>Active</option>
+    <option>Resigned</option>
+</select>
+
+<div style="position:relative, max-width:420px;">
+    <input type="text" @bind="SkillInput" @oninput="OnSkillInputChanged" placeholder="Type a skill..." />
+    @if (!string.IsNullOrEmpty(SkillInput) && FilteredSkillSuggestions.Any())
+    {
+        <ul style="position:absolute; z-index:10; background:white; border:1px solid #ccc; width:100%; list-style:none; margin:0; padding:0;">
+            @foreach (var skill in FilteredSkillSuggestions)
+            {
+                <li style="padding:6px 10px; cursor:pointer;"
+                    @onclick="() => AddSkill(skill)">@skill</li>
+            }
+        </ul>
+    }
+</div>
+
+<div>
+    @foreach (var s in SelectedSkills)
+    {
+        <span style="margin-right:6px;">@s <button type="button" @onclick="() => RemoveSkill(s)">x</button></span>
+    }
+</div>
+
+<input @bind="SearchEmployeeId" placeholder="Employee ID" />
+<button @onclick="LoadEmployees">Search</button>
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Skills</th>
+            <th>Matched</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var r in EmployeeResults)
+        {
+            <tr>
+                <td>@r.Employee.FullName</td>
+                <td>@string.Join(", ", r.Employee.EmployeeSkills.Select(es => es.Skill.SkillName))</td>
+                <td>@r.MatchedSkillCount</td>
+                <td>
+                    <button @onclick="() => RefreshEmployee(r.Employee.EmployeeId)">Refresh</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    List<EmployeeResultDto> EmployeeResults = new();   
+    string SelectedStatus = string.Empty;
+    string SkillInput = string.Empty;
+    List<string> SelectedSkills = new();
+    List<string> AllSkillSuggestions = new();
+    List<string> FilteredSkillSuggestions = new();
+    string SearchEmployeeId = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AllSkillSuggestions = (await Http.GetFromJsonAsync<List<string>>("/api/skills/names")) ?? new List<string>() ;
+    }
+
+    async Task LoadEmployees()
+    {
+        var uri = $"/api/employees?status={SelectedStatus}";
+        if (SelectedSkills.Count > 0) uri += $"&skills={string.Join(',', SelectedSkills)}";
+        if (!string.IsNullOrWhiteSpace(SearchEmployeeId)) uri += $"&employeeId={SearchEmployeeId}";
+        EmployeeResults = await Http.GetFromJsonAsync<List<EmployeeResultDto>>(uri) ?? new List<EmployeeResultDto>();
+    }
+
+    void OnSkillInputChanged(ChangeEventArgs e)
+    {
+        SkillInput = e.Value?.ToString() ?? string.Empty;
+        FilteredSkillSuggestions = AllSkillSuggestions
+            .Where(s => s.StartsWith(SkillInput, StringComparison.OrdinalIgnoreCase)
+                     && !SelectedSkills.Contains(s))
+            .ToList();
+    }
+
+    void AddSkill(string skill)
+    {
+        if (!SelectedSkills.Contains(skill)) SelectedSkills.Add(skill);
+        SkillInput = string.Empty;
+        FilteredSkillSuggestions.Clear();
+    }
+
+    void RemoveSkill(string skill) => SelectedSkills.Remove(skill);
+
+    async Task RefreshEmployee(int id)
+    {
+        var resp = await Http.PutAsync($"/api/employees/updatefromlinkedin/{id}", null);
+        if (resp.IsSuccessStatusCode) await LoadEmployees();
+    }
+
+}
